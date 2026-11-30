@@ -4,7 +4,7 @@
 ;;   语法: e ::= (ref e) | (deref e) | (setref! e e) | (with-store e)
 ;;   动作: A = Ref(V) | Der(L) | Set(L, V) | Fresh | ...
 ;;
-;; 句法, 值 Loc 与 Ref/Der/Set 三个动作都与 ../store.rkt 共用, 即原文图4/图13/
+;; 值 Loc 与 Ref/Der/Set 三个动作都与 ../store.rkt 共用, 即原文图4/图13/
 ;; 图14 中的 inRef / inDer / inSet. 不同的只是谁来回答它们: 原框架中是管理者,
 ;; 这里是普通的处理器, 它的参数 σ 就是存储.
 ;;
@@ -29,15 +29,11 @@
 ;; 就是 C 中返回局部变量地址的错误, 在这里被检测出来.
 (require racket/class racket/match "base.rkt"
          (only-in "../store.rkt"
-                  MkRef MkRef? Deref Deref? SetRef SetRef?
                   Loc Loc? Loc-l Ref Ref? Der Der? Set Set?))
 (provide store-mixin handle-store handle-region
          current-store-exit call-with-final-store run/store
-         (struct-out WithStore) (struct-out Fresh)
+         (struct-out Fresh)
          (all-from-out "../store.rkt"))
-
-;; 抽象语法
-(struct WithStore (body) #:transparent)
 
 ;; 新的动作: 请给我一个从未用过的位置 (由顶层存储回答)
 (struct Fresh () #:transparent)
@@ -103,17 +99,6 @@
 (define store-mixin
   (mixin (local-language<%>) ()
     (super-new)
-
-    (define/override (keywords)
-      (list* 'ref 'deref 'setref! 'with-store (super keywords)))
-
-    (define/override (parse s)
-      (match s
-        [`(ref ,e) (MkRef (parse e))]
-        [`(deref ,e) (Deref (parse e))]
-        [`(setref! ,l ,e) (SetRef (parse l) (parse e))]
-        [`(with-store ,e) (WithStore (parse e))]
-        [_ (super parse s)]))
 
     (define/override (interpret exp)
       (match exp

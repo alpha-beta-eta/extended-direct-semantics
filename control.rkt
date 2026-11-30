@@ -8,13 +8,7 @@
 ;; 关键观察: 效应消息抵达管理者时, 它的句柄 k 恰好就是 "其余的计算",
 ;; 也就是当前延续. 所以第一级延续不需要把整个语义改写为延续传递风格.
 (require racket/class racket/match "framework.rkt" "base.rkt")
-(provide control-mixin
-         (struct-out Catch) (struct-out Throw)
-         (struct-out K) (struct-out Con))
-
-;; 抽象语法
-(struct Catch (x body) #:transparent)
-(struct Throw (x e) #:transparent)
+(provide control-mixin (struct-out K) (struct-out Con))
 
 ;; 新的值: 延续对象
 (struct K (k))
@@ -24,14 +18,6 @@
 (define control-mixin
   (mixin (language<%>) ()
     (super-new)
-
-    (define/override (keywords) (list* 'catch 'throw (super keywords)))
-
-    (define/override (parse s)
-      (match s
-        [`(catch ,(? symbol? x) ,e) (Catch x (parse e))]
-        [`(throw ,(? symbol? x) ,e) (Throw x (parse e))]
-        [_ (super parse s)]))
 
     ;; M⟦catch x e⟧ρ = inAC(inCon(λk. handler(M⟦e⟧ρ[x/inK(k)])(k)))
     ;; M⟦throw x e⟧ρ = handler(M⟦e⟧ρ)(λv. case ρ(x) of

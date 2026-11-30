@@ -10,13 +10,7 @@
 ;; 因而是错误. with-state 可以嵌套: 内层的 get/put 由最近的 with-state 回答.
 (require racket/class racket/match "base.rkt")
 (provide state-mixin handle-state
-         (struct-out Get) (struct-out Put) (struct-out WithState)
          (struct-out GetReq) (struct-out PutReq))
-
-;; 抽象语法
-(struct Get () #:transparent)
-(struct Put (e) #:transparent)
-(struct WithState (init body) #:transparent)
 
 ;; 新的动作
 (struct GetReq () #:transparent)
@@ -36,15 +30,6 @@
 (define state-mixin
   (mixin (local-language<%>) ()
     (super-new)
-
-    (define/override (keywords) (list* 'get 'put 'with-state (super keywords)))
-
-    (define/override (parse s)
-      (match s
-        ['(get) (Get)]
-        [`(put ,e) (Put (parse e))]
-        [`(with-state ,init ,body) (WithState (parse init) (parse body))]
-        [_ (super parse s)]))
 
     (define/override (interpret exp)
       (match exp

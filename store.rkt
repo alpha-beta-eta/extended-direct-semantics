@@ -9,13 +9,7 @@
 ;; 存储是由管理者掌管的全局资源; 程序句法成分只能通过效应消息向它提出请求.
 (require racket/class racket/match "framework.rkt" "base.rkt")
 (provide store-mixin
-         (struct-out MkRef) (struct-out Deref) (struct-out SetRef)
          (struct-out Loc) (struct-out Ref) (struct-out Der) (struct-out Set))
-
-;; 抽象语法
-(struct MkRef (e) #:transparent)
-(struct Deref (e) #:transparent)
-(struct SetRef (loc e) #:transparent)
 
 ;; 新的值: 位置
 (struct Loc (l) #:transparent)
@@ -28,15 +22,6 @@
 (define store-mixin
   (mixin (language<%>) ()
     (super-new)
-
-    (define/override (keywords) (list* 'ref 'deref 'setref! (super keywords)))
-
-    (define/override (parse s)
-      (match s
-        [`(ref ,e) (MkRef (parse e))]
-        [`(deref ,e) (Deref (parse e))]
-        [`(setref! ,l ,e) (SetRef (parse l) (parse e))]
-        [_ (super parse s)]))
 
     (define/override (interpret exp env)
       (match exp

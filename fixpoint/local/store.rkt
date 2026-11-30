@@ -6,24 +6,12 @@
 (provide store-fragment run/store
          (all-from-out "../../local/store.rkt"))
 
-;; 句法, 值, 动作与处理器都与 ../../local/store.rkt 共用; 这里只有片段本身.
+;; 值, 动作与处理器与 ../../local/store.rkt 共用, 抽象语法在 ../../syntax.rkt; 这里只有片段本身.
 
 (define (store-fragment top prev)
-  (define parse     (language-parse top))
   (define interpret (language-interpret top))
   (struct-copy
    language prev
-   [keywords (λ () (list* 'ref 'deref 'setref! 'with-store ((language-keywords prev))))]
-
-   [parse
-    (λ (s)
-      (match s
-        [`(ref ,e) (MkRef (parse e))]
-        [`(deref ,e) (Deref (parse e))]
-        [`(setref! ,l ,e) (SetRef (parse l) (parse e))]
-        [`(with-store ,e) (WithStore (parse e))]
-        [_ ((language-parse prev) s)]))]
-
    [interpret
     (λ (exp)
       (match exp

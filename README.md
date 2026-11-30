@@ -27,6 +27,7 @@ raco test tests.rkt
 | 文件 | 内容 | 原文 |
 |---|---|---|
 | `framework.rkt` | 计算 `Val`/`FX`, `handle`, 环境 | 图3, 图10, 图11 |
+| `syntax.rkt` | 全部抽象语法 (所有实现共用) 与 `parse` | |
 | `base.rkt` | 语言接口 `language<%>`, 基础语言 `base%` (`loop`, `err`), `make-language` | 图7 |
 | `arith.rkt` | `n`, `(add1 e)`, `(sub1 e)` | 图12 |
 | `cbv.rkt` | `x`, `(lambda (x) e)`, `(e e)` | 图8 |
@@ -56,10 +57,12 @@ raco test tests.rkt
 - 新增 `handle*`: `(handle* ([f c1] [a c2]) body)` 是嵌套 `Handler` 的语法糖, 读起来像 `let*`.
 - 环境用不可变 `hasheq`; 存储用不可变 `hasheqv` (位置 → 值); 资源是 名字 → 资源 的
   `hasheq`, 代替原文的带标签列表和 `ExtractStore`.
-- 新增具体语法: 每个片段的 `parse` 方法把 S-表达式翻译为自己的抽象语法,
-  不认识的交给 `super`. 由于变量和应用没有专属关键字, `cbv.rkt` 要查询
-  **完整** 语言的 `(keywords)` 来避开它们, 从而组合顺序依然无关紧要.
-  也可以直接用结构体构造抽象语法, 例如 `(send core-scheme interpret (Add1 (Int 1)) empty-env)`.
+- 新增具体语法, 但它不属于语言: `syntax.rkt` 中的一个普通函数 `parse` 把 S-表达式
+  翻译为抽象语法, 关键字表是固定的. 片段只有 `interpret` / `admin` / `initial-resources`,
+  与原文一致. `parse` 认识全部构造 (包括 `local/` 的), 所以省略一个片段后,
+  相应的构造照样能解析, 只是没有片段认领它, 解释时传到基础语言, 报 `can't interpret`.
+  也可以绕开 `parse`, 直接用结构体构造抽象语法, 例如
+  `(send core-scheme interpret (Add1 (Int 1)) empty-env)`.
 - 错误: 原代码的 `Admin` 遇到错误时抛出 Racket 异常; 这里按图3的规格返回
   `(answer (Exc msg) resources)`, `msg` 说明出错原因 (原代码总是 `'error`).
   未绑定的变量 (开放程序) 也一样: `lookup` 返回计算 `(Exc "unbound variable: x")`,

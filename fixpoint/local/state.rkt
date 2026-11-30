@@ -4,23 +4,12 @@
          (except-in "../../local/state.rkt" state-mixin))
 (provide state-fragment (all-from-out "../../local/state.rkt"))
 
-;; 句法, 值, 动作与处理器都与 ../../local/state.rkt 共用; 这里只有片段本身.
+;; 值, 动作与处理器与 ../../local/state.rkt 共用, 抽象语法在 ../../syntax.rkt; 这里只有片段本身.
 
 (define (state-fragment top prev)
-  (define parse     (language-parse top))
   (define interpret (language-interpret top))
   (struct-copy
    language prev
-   [keywords (λ () (list* 'get 'put 'with-state ((language-keywords prev))))]
-
-   [parse
-    (λ (s)
-      (match s
-        ['(get) (Get)]
-        [`(put ,e) (Put (parse e))]
-        [`(with-state ,init ,body) (WithState (parse init) (parse body))]
-        [_ ((language-parse prev) s)]))]
-
    [interpret
     (λ (exp)
       (match exp

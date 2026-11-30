@@ -25,16 +25,9 @@
 ;;
 ;; 本片段依赖 store-mixin (变量的取值和分配都要它回答).
 (require racket/class racket/match "base.rkt"
-         (only-in "lambda.rkt" lambda-syntax-mixin
-                  Var Var? Lam Lam? App App? Proc Proc?
-                  ClosureReq ClosureReq?)
-         (only-in "store.rkt" Deref SetRef Loc Loc? Ref))
-(provide cell-mixin handle-addr
-         (struct-out Addr) (struct-out SetVar) (struct-out AddrReq))
-
-;; 抽象语法
-(struct Addr (x) #:transparent)            ; (addr x)
-(struct SetVar (x e) #:transparent)        ; (set! x e)
+         (only-in "lambda.rkt" Proc Proc? ClosureReq ClosureReq?)
+         (only-in "store.rkt" Ref))
+(provide cell-mixin handle-addr (struct-out AddrReq))
 
 ;; 新的动作: x 在哪里?
 (struct AddrReq (x) #:transparent)
@@ -59,17 +52,9 @@
                          (λ (l) (handle-addr (hash-set env x l) (body))))))))]
     [(FX k action) (forward again k action)]))
 
-(define cell-semantics
+(define cell-mixin
   (mixin (local-language<%>) ()
     (super-new)
-
-    (define/override (keywords) (list* 'addr 'set! (super keywords)))
-
-    (define/override (parse s)
-      (match s
-        [`(addr ,(? symbol? x)) (Addr x)]
-        [`(set! ,(? symbol? x) ,e) (SetVar x (parse e))]
-        [_ (super parse s)]))
 
     (define/override (interpret exp)
       (match exp
@@ -90,5 +75,3 @@
     ;; 顶层没有变量被绑定.
     (define/override (top-handler comp)
       (super top-handler (handle-addr (hasheq) comp)))))
-
-(define cell-mixin (compose1 cell-semantics lambda-syntax-mixin))

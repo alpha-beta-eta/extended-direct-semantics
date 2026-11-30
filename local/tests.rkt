@@ -129,7 +129,7 @@
 
 ;; 子语言
 (check-equal? (value-of '(add1 1) (make-language arith-mixin)) (Num 2))
-(check-exn #rx"can't parse" (λ () (run '(get) (make-language arith-mixin lexical-mixin))))
+(check-exn #rx"can't interpret" (λ () (run '(get) (make-language arith-mixin lexical-mixin))))
 
 ;; ===========================================================================
 ;; 变量与 ref 共用一个存储 (cells.rkt, store.rkt)

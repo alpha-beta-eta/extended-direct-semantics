@@ -4,14 +4,7 @@
 ;;   语法: e ::= n | (add1 e) | (sub1 e)
 ;;   值:   V = inN(N⊥) ⊕ ...
 (require racket/class racket/match "framework.rkt" "base.rkt")
-(provide arith-mixin
-         (struct-out Int) (struct-out Add1) (struct-out Sub1)
-         (struct-out Num))
-
-;; 抽象语法
-(struct Int (n) #:transparent)
-(struct Add1 (e) #:transparent)
-(struct Sub1 (e) #:transparent)
+(provide arith-mixin (struct-out Num))
 
 ;; 新的值: 数
 (struct Num (n) #:transparent)
@@ -19,15 +12,6 @@
 (define arith-mixin
   (mixin (language<%>) ()
     (super-new)
-
-    (define/override (keywords) (list* 'add1 'sub1 (super keywords)))
-
-    (define/override (parse s)
-      (match s
-        [(? exact-integer? n) (Int n)]
-        [`(add1 ,e) (Add1 (parse e))]
-        [`(sub1 ,e) (Sub1 (parse e))]
-        [_ (super parse s)]))
 
     ;; M⟦⌜n⌝⟧ρ = inV(inN(n))
     ;; M⟦(add1 e)⟧ρ = handler(M⟦e⟧ρ)(λm. case m of inN(n) ⇒ inV(inN(n+1)) | m ⇒ err)

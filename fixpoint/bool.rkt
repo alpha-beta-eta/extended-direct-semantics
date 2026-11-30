@@ -12,23 +12,12 @@
          (except-in "../bool.rkt" bool-mixin))
 (provide bool-fragment (all-from-out "../bool.rkt"))
 
-;; 抽象语法, 值与动作都与 ../bool.rkt 共用; 这里只有片段本身.
+;; 值与动作与 ../bool.rkt 共用, 抽象语法在 ../syntax.rkt; 这里只有片段本身.
 
 (define (bool-fragment top prev)
-  (define parse     (language-parse top))
   (define interpret (language-interpret top))
   (struct-copy
    language prev
-   [keywords (λ () (list* 'if 'zero? ((language-keywords prev))))]
-
-   [parse
-    (λ (s)
-      (match s
-        [(? boolean? b) (Bool b)]
-        [`(if ,c ,t ,e) (If (parse c) (parse t) (parse e))]
-        [`(zero? ,e) (IsZero (parse e))]
-        [_ ((language-parse prev) s)]))]
-
    ;; M⟦if e₁ e₂ e₃⟧ρ = handler(M⟦e₁⟧ρ)(λt. case t of
    ;;                     inB(true) ⇒ M⟦e₂⟧ρ | inB(false) ⇒ M⟦e₃⟧ρ | f ⇒ err)
    [interpret

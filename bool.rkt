@@ -9,14 +9,7 @@
 ;; (没有算术时, 任何值都不是数, zero? 总是报错).
 (require racket/class racket/match "framework.rkt" "base.rkt"
          (only-in "arith.rkt" Num))
-(provide bool-mixin
-         (struct-out Bool) (struct-out If) (struct-out IsZero)
-         (struct-out Truth))
-
-;; 抽象语法
-(struct Bool (b) #:transparent)
-(struct If (test then else) #:transparent)
-(struct IsZero (e) #:transparent)
+(provide bool-mixin (struct-out Truth))
 
 ;; 新的值: 真值
 (struct Truth (b) #:transparent)
@@ -24,15 +17,6 @@
 (define bool-mixin
   (mixin (language<%>) ()
     (super-new)
-
-    (define/override (keywords) (list* 'if 'zero? (super keywords)))
-
-    (define/override (parse s)
-      (match s
-        [(? boolean? b) (Bool b)]
-        [`(if ,c ,t ,e) (If (parse c) (parse t) (parse e))]
-        [`(zero? ,e) (IsZero (parse e))]
-        [_ (super parse s)]))
 
     ;; M⟦if e₁ e₂ e₃⟧ρ = handler(M⟦e₁⟧ρ)(λt. case t of
     ;;                     inB(true) ⇒ M⟦e₂⟧ρ | inB(false) ⇒ M⟦e₃⟧ρ | f ⇒ err)

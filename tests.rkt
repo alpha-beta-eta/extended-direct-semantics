@@ -74,12 +74,19 @@
  (Num 100))
 
 ;; ---------------------------------------------------------------------------
-;; 子语言: 省略一个片段, 相应的构造就不存在
-;; Pure Scheme 中 ref 不是关键字, 所以 (ref 0) 是对自由变量 ref 的应用
-(check-equal? (value-of '(ref 0) pure-scheme) (Exc "unbound variable: ref"))
-(check-exn #rx"can't parse" (λ () (run '(catch k 1) state-scheme)))
+;; 子语言: 省略一个片段, 解释器中就没有相应的子句.
+;; parse 认识全部构造, 没有片段认领的构造传到基础语言, 报 can't interpret.
+(check-exn #rx"can't interpret" (λ () (run '(ref 0) pure-scheme)))
+(check-exn #rx"can't interpret" (λ () (run '(catch k 1) state-scheme)))
 (check-equal? (value-of '(add1 1) (make-language arith-mixin)) (Num 2))
-(check-exn #rx"can't parse" (λ () (run '((lambda (x) x) 1) (make-language arith-mixin))))
+(check-exn #rx"can't interpret" (λ () (run '((lambda (x) x) 1) (make-language arith-mixin))))
+
+;; 具体语法 (syntax.rkt): 关键字不能作变量, 写错的构造不是应用
+(check-equal? (parse '((lambda (x) (add1 x)) 41))
+              (App (Lam 'x (Add1 (Var 'x))) (Int 41)))
+(check-exn #rx"can't parse" (λ () (parse '(lambda (add1) 1))))
+(check-exn #rx"can't parse" (λ () (parse '(catch if 1))))
+(check-exn #rx"can't parse" (λ () (parse '(if 1))))
 
 ;; ---------------------------------------------------------------------------
 ;; 组合顺序无关紧要: 对全部 5! = 120 种顺序, 结果都相同

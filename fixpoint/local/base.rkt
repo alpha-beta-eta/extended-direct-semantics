@@ -16,8 +16,6 @@
 ;; 计算, forward, final-result 与 not-a-procedure 都与 ../../local/base.rkt 共用.
 ;; 一个语言是一条记录, 字段都是函数:
 ;;
-;;   (keywords)           保留的关键字
-;;   (parse s-exp)        具体语法 → 抽象语法
 ;;   (interpret exp)      解释器 M : Expr → C      (没有环境!)
 ;;   (top-handler comp)   安装在整个程序外面的处理器, C → C
 ;;   (resource-handler comp)
@@ -28,6 +26,9 @@
 ;;                        与 control.rkt 的 catch 都用它; 不同的调用约定对它有
 ;;                        不同的实现 (传名时要先把 v 包成 thunk)
 ;;
+;; 具体语法不属于语言: run-program 先用 ../../syntax.rkt 中的 parse 把 S-表达式
+;; 翻译为抽象语法.
+;;
 ;; 语言片段与上一层目录中一样, 是函数 (fragment top prev) → 语言, 由
 ;; make-language 叠在 base 上并取不动点; combine 直接取自 ../base.rkt.
 (require racket/match
@@ -37,18 +38,10 @@
          (struct-out language) base
          combine make-language run-program)
 
-(struct language (keywords parse interpret top-handler resource-handler apply-proc))
+(struct language (interpret top-handler resource-handler apply-proc))
 
 (define base
   (language
-   (λ () '(loop err))
-
-   (λ (s)
-     (match s
-       ['loop (Loop)]
-       ['err  (Err)]
-       [_ (error 'parse "can't parse ~e" s)]))
-
    (λ (exp)
      (match exp
        [(Loop) (printf "looping~n") (let forever () (forever))]
@@ -65,8 +58,6 @@
 ;; top 是一个代理, 每个字段都推迟到调用时才去查 full.
 (define (make-language . fragments)
   (letrec ([top (language
-                 (λ ()    ((language-keywords full)))
-                 (λ (s)   ((language-parse full) s))
                  (λ (e)   ((language-interpret full) e))
                  (λ (c)   ((language-top-handler full) c))
                  (λ (c)   ((language-resource-handler full) c))
@@ -79,4 +70,4 @@
   (final-result
    ((language-resource-handler lang)
     ((language-top-handler lang)
-     ((language-interpret lang) ((language-parse lang) s))))))
+     ((language-interpret lang) (parse s))))))

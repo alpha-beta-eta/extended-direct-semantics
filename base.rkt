@@ -3,12 +3,12 @@
 ;;
 ;; 一个 "语言" 在这里是一个 Racket 类, 它有以下方法:
 ;;
-;;   (parse s-exp)               具体语法 → 抽象语法       [本移植新增]
-;;   (keywords)                  该语言保留的关键字         [本移植新增]
 ;;   (interpret exp env)         解释器 M : Expr → Env → C
 ;;   (admin comp resources)      管理者 admin : C × R → (V ⊕ E) × R
 ;;   (initial-resources)         初始资源 r₀
 ;;   (run s-exp)                 程序的意义函数 P
+;;
+;; 具体语法不属于语言: run 先用 syntax.rkt 中的 parse 把 S-表达式翻译为抽象语法.
 ;;
 ;; 原文中的 "语言变换器" (language transformer) 是从模块到模块的函数,
 ;; 这里则是从类到类的函数, 即 mixin. 关键之处在于:
@@ -19,29 +19,18 @@
 ;;     对应原文的 InterpPrev / AdminPrev.
 ;;
 ;; 于是原文中那两个在组合完毕之后才定义的全局变量就不再需要了.
-(require racket/class racket/match "framework.rkt")
-(provide language<%> base% make-language (struct-out Loop) (struct-out Err))
+(require racket/class racket/match "framework.rkt" "syntax.rkt")
+(provide language<%> base% make-language (all-from-out "syntax.rkt"))
 
 (define language<%>
-  (interface () parse keywords interpret admin initial-resources run))
-
-;; Syntax: e ::= loop | err
-(struct Loop () #:transparent)
-(struct Err () #:transparent)
+  (interface () interpret admin initial-resources run))
 
 (define base%
   (class* object% (language<%>)
     (super-new)
 
-    (define/public (keywords) '(loop err))
-
-    (define/public (parse s)
-      (match s
-        ['loop (Loop)]
-        ['err  (Err)]
-        [_ (error 'parse "can't parse ~e" s)]))
-
     ;; M⟦Ω⟧ρ = ⊥,  M⟦err⟧ρ = inAC(inE(err))
+    ;; 没有片段认领的构造传到这里: 它不属于这个语言.
     (define/public (interpret exp env)
       (match exp
         [(Loop) (printf "looping~n") (let forever () (forever))]

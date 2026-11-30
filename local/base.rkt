@@ -16,8 +16,6 @@
 ;; 计算 Val / FX, 顺序组合 handle 与错误 Exc 与原框架完全相同, 直接复用.
 ;; 一个语言是一个类, 有以下方法:
 ;;
-;;   (parse s-exp)        具体语法 → 抽象语法
-;;   (keywords)           保留的关键字
 ;;   (interpret exp)      解释器 M : Expr → C      (没有环境!)
 ;;   (top-handler comp)   安装在整个程序外面的处理器, C → C
 ;;   (resource-handler comp)
@@ -28,12 +26,14 @@
 ;;                        与 control.rkt 的 catch 都用它; 不同的调用约定对它有
 ;;                        不同的实现 (传名时要先把 v 包成 thunk)
 ;;   (run s-exp)          程序的意义: 一个值, 或者 (Exc msg)
+;;
+;; 具体语法不属于语言: run 先用 ../syntax.rkt 中的 parse 把 S-表达式翻译为抽象语法.
 (require racket/class racket/match
          (only-in "../framework.rkt"
                   Val Val? Val-v FX FX? FX-k FX-action Exc Exc? Exc-msg
                   inVal inAC inExc handle handle*)
-         (only-in "../base.rkt" Loop Loop? Err Err?))
-(provide (all-from-out "../framework.rkt" "../base.rkt")
+         "../syntax.rkt")
+(provide (all-from-out "../framework.rkt" "../syntax.rkt")
          forward final-result not-a-procedure
          local-language<%> base% make-language)
 
@@ -49,7 +49,7 @@
   (inExc (format "app: not a procedure: ~e" f)))
 
 (define local-language<%>
-  (interface () parse keywords interpret top-handler resource-handler apply-proc run))
+  (interface () interpret top-handler resource-handler apply-proc run))
 
 ;; 所有处理器都处理过之后剩下的东西: 一个值, 或者一个没有人回答的请求
 ;; (错误本身就是这样一个请求).
@@ -62,14 +62,6 @@
 (define base%
   (class* object% (local-language<%>)
     (super-new)
-
-    (define/public (keywords) '(loop err))
-
-    (define/public (parse s)
-      (match s
-        ['loop (Loop)]
-        ['err  (Err)]
-        [_ (error 'parse "can't parse ~e" s)]))
 
     (define/public (interpret exp)
       (match exp

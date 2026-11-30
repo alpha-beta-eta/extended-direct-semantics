@@ -11,24 +11,13 @@
          (except-in "../store.rkt" store-mixin))
 (provide store-fragment (all-from-out "../store.rkt"))
 
-;; 抽象语法, 值与动作都与 ../store.rkt 共用; 这里只有片段本身.
+;; 值与动作与 ../store.rkt 共用, 抽象语法在 ../syntax.rkt; 这里只有片段本身.
 
 (define (store-fragment top prev)
-  (define parse     (language-parse top))
   (define interpret (language-interpret top))
   (define admin     (language-admin top))
   (struct-copy
    language prev
-   [keywords (λ () (list* 'ref 'deref 'setref! ((language-keywords prev))))]
-
-   [parse
-    (λ (s)
-      (match s
-        [`(ref ,e) (MkRef (parse e))]
-        [`(deref ,e) (Deref (parse e))]
-        [`(setref! ,l ,e) (SetRef (parse l) (parse e))]
-        [_ ((language-parse prev) s)]))]
-
    [interpret
     (λ (exp env)
       (match exp

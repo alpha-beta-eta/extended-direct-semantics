@@ -1,5 +1,5 @@
 #lang racket/base
-;; catch 和 throw. 句法, 值 K 和动作 Con 与 ../control.rkt 共用.
+;; catch 和 throw. 值 K 和动作 Con 与 ../control.rkt 共用.
 ;;
 ;; 原实现中 catch 把 x 绑定进环境; 这里没有环境, 所以 catch 借用 λ:
 ;; 先把 (lambda (x) e) 闭合成过程 f (按当前片段的作用域规则), 再把当前延续
@@ -18,8 +18,7 @@
 ;; 状态. 因此重新进入一个延续时, 这些处理器的状态也回到捕获延续的那一刻 ---
 ;; 见 tests.rkt 中 "状态随延续回滚" 的例子.
 (require racket/class racket/match "base.rkt"
-         (only-in "../cbv.rkt" Lam Var)
-         (only-in "../control.rkt" Catch Catch? Throw Throw? K K? Con Con?))
+         (only-in "../control.rkt" K K? Con Con?))
 (provide control-mixin handle-con (all-from-out "../control.rkt"))
 
 ;; 只在 catch 处与它自己的延续之间传递的内部值
@@ -37,14 +36,6 @@
   (mixin (local-language<%>) ()
     (inherit apply-proc)
     (super-new)
-
-    (define/override (keywords) (list* 'catch 'throw (super keywords)))
-
-    (define/override (parse s)
-      (match s
-        [`(catch ,(? symbol? x) ,e) (Catch x (parse e))]
-        [`(throw ,(? symbol? x) ,e) (Throw x (parse e))]
-        [_ (super parse s)]))
 
     (define/override (interpret exp)
       (match exp

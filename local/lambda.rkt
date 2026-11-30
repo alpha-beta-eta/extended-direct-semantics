@@ -15,11 +15,10 @@
 ;;   cbn-mixin       词法作用域, 传名: 变量绑定的不是值而是一个闭合的计算;
 ;;                   应用 (e₁ e₂) 也要向上下文索取环境, 以把 e₂ 闭合成 thunk.
 ;;
-;; 这三个片段互斥 (它们解析同样的句法), 一个语言只选其中一个.
+;; 这三个片段互斥 (它们解释同样的句法), 一个语言只选其中一个.
 (require racket/class racket/match "base.rkt"
-         (only-in "../cbv.rkt" Var Var? Lam Lam? App App? Proc Proc?))
+         (only-in "../cbv.rkt" Proc Proc?))
 (provide dynamic-mixin lexical-mixin cbn-mixin
-         lambda-syntax-mixin            ; 供 cells.rkt 使用
          handle-var/dynamic handle-var/lexical handle-var/cbn
          (all-from-out "../cbv.rkt")
          (struct-out VarReq) (struct-out ClosureReq) (struct-out ThunkReq)
@@ -34,24 +33,6 @@
 ;; 新的值 (仅传名): 一个闭合的, 尚未求值的计算
 (struct Thunk (force))
 
-;; 共同的部分: 句法. 三种语义 (以及 cells.rkt) 都叠在它上面.
-(define lambda-syntax-mixin
-  (mixin (local-language<%>) ()
-    (super-new)
-
-    (define/override (keywords) (cons 'lambda (super keywords)))
-
-    (define (keyword? s) (and (symbol? s) (memq s (keywords)) #t))
-
-    (define/override (parse s)
-      (match s
-        [(? symbol? x) #:when (not (keyword? x)) (Var x)]
-        ;; 形参不检查是否为关键字: (lambda (add1) e) 可以解析, 但 e 中的 add1
-        ;; 仍读作算术, 引用不到形参. catch 绑定的 x 也是如此. 有意不拒绝.
-        [`(lambda (,(? symbol? x)) ,body) (Lam x (parse body))]
-        [(list f a) #:when (not (keyword? f)) (App (parse f) (parse a))]
-        [_ (super parse s)]))))
-
 ;; ===========================================================================
 ;; 动态作用域
 ;;
@@ -64,7 +45,7 @@
      (again (k (hash-ref env x)))]
     [(FX k action) (forward again k action)]))
 
-(define dynamic-semantics
+(define dynamic-mixin
   (mixin (local-language<%>) ()
     (super-new)
 
@@ -101,7 +82,7 @@
      (again (k (Proc (λ (v) (handle-var/lexical (hash-set env x v) (body))))))]
     [(FX k action) (forward again k action)]))
 
-(define lexical-semantics
+(define lexical-mixin
   (mixin (local-language<%>) ()
     (super-new)
 
@@ -142,7 +123,7 @@
      (again (k (Thunk (λ () (handle-var/cbn env (body))))))]
     [(FX k action) (forward again k action)]))
 
-(define cbn-semantics
+(define cbn-mixin
   (mixin (local-language<%>) ()
     (super-new)
 
@@ -167,8 +148,3 @@
 
     (define/override (top-handler comp)
       (super top-handler (handle-var/cbn (hasheq) comp)))))
-
-;; 句法部分由三者共用.
-(define dynamic-mixin (compose1 dynamic-semantics lambda-syntax-mixin))
-(define lexical-mixin (compose1 lexical-semantics lambda-syntax-mixin))
-(define cbn-mixin     (compose1 cbn-semantics lambda-syntax-mixin))
