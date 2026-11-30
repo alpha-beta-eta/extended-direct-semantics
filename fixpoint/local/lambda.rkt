@@ -23,6 +23,8 @@
     (λ (s)
       (match s
         [(? symbol? x) #:when (not (keyword? x)) (Var x)]
+        ;; 形参不检查是否为关键字: (lambda (add1) e) 可以解析, 但 e 中的 add1
+        ;; 仍读作算术, 引用不到形参. catch 绑定的 x 也是如此. 有意不拒绝.
         [`(lambda (,(? symbol? x)) ,body) (Lam x (parse body))]
         [(list f a) #:when (not (keyword? f)) (App (parse f) (parse a))]
         [_ ((language-parse prev) s)]))]))

@@ -27,18 +27,20 @@
     (λ (s)
       (match s
         [(? symbol? x) #:when (not (keyword? x)) (Var x)]
+        ;; 形参不检查是否为关键字: (lambda (add1) e) 可以解析, 但 e 中的 add1
+        ;; 仍读作算术, 引用不到形参. catch 绑定的 x 也是如此. 有意不拒绝.
         [`(lambda (,(? symbol? x)) ,body) (Lam x (parse body))]
         [(list f a) #:when (not (keyword? f)) (App (parse f) (parse a))]
         [_ ((language-parse prev) s)]))]
 
-   ;; M⟦x⟧ρ = inV(ρ(x))
+   ;; M⟦x⟧ρ = inV(ρ(x)),  x ∉ dom ρ 时为 err
    ;; M⟦λx.e⟧ρ = inV(inP(λd. M⟦e⟧ρ[x/d]))
    ;; M⟦(e₁ e₂)⟧ρ = handler(M⟦e₁⟧ρ)(λf. handler(M⟦e₂⟧ρ)(λa.
    ;;                 case f of inP(g) ⇒ g(a) | g ⇒ err))
    [interpret
     (λ (exp env)
       (match exp
-        [(Var x) (inVal (lookup env x))]
+        [(Var x) (lookup env x)]
         [(Lam x body)
          (inVal (Proc (λ (v) (interpret body (extend env x v)))))]
         [(App e1 e2)

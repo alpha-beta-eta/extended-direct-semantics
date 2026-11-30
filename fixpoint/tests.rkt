@@ -19,6 +19,11 @@
 (check-equal? (value-of '(if (zero? 0) 1 2)) (Num 1))
 (check-equal? (value-of '(if (zero? 3) 1 2)) (Num 2))
 (check-pred error? (value-of '(if 0 1 2)))
+;; 未绑定变量 (开放程序) 也是 Exc, 而不是 Racket 异常; 存储副作用照样保留
+(check-equal? (value-of 'y) (Exc "unbound variable: y"))
+(check-equal? (value-of '(throw k 1)) (Exc "unbound variable: k"))
+(check-equal? (run '((lambda (r) y) (ref 3)))
+              (answer (Exc "unbound variable: y") (hasheq 'store (hasheqv 0 (Num 3)))))
 ;; 错误会穿过任意多层 handler 传播到管理者
 (check-pred error? (value-of '((lambda (x) (add1 (add1 x))) (sub1 #t))))
 
@@ -71,7 +76,7 @@
 ;; ---------------------------------------------------------------------------
 ;; 子语言: 省略一个片段, 相应的构造就不存在
 ;; Pure Scheme 中 ref 不是关键字, 所以 (ref 0) 是对自由变量 ref 的应用
-(check-exn #rx"open program" (λ () (run '(ref 0) pure-scheme)))
+(check-equal? (value-of '(ref 0) pure-scheme) (Exc "unbound variable: ref"))
 (check-exn #rx"can't parse" (λ () (run '(catch k 1) state-scheme)))
 (check-equal? (value-of '(add1 1) (make-language arith-fragment)) (Num 2))
 (check-exn #rx"can't parse" (λ () (run '((lambda (x) x) 1) (make-language arith-fragment))))

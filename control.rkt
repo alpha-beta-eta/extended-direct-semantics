@@ -41,8 +41,9 @@
         [(Catch x body)
          (inAC (Con (λ (k) (handle (interpret body (extend env x (K k))) k))))]
         [(Throw x e)
-         (handle* ([v (interpret e env)])
-           (match (lookup env x)
+         (handle* ([v (interpret e env)]
+                   [kv (lookup env x)])
+           (match kv
              [(K k) (inAC (Con (λ (_current-k) (k v))))] ; 丢弃当前延续
              [other (inExc (format "throw: not a continuation: ~e" other))]))]
         [_ (super interpret exp env)]))

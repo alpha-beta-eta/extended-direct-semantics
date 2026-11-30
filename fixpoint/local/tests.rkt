@@ -1,6 +1,6 @@
 #lang racket/base
 (require rackunit racket/list "main.rkt"
-         (prefix-in old: (only-in "../../main.rkt" run pure-scheme core-scheme answer-value)))
+         (prefix-in old: (only-in "../../main.rkt" run pure-scheme core-scheme answer-value answer-resources)))
 
 (define (value-of p [lang lexical-scheme]) (run p lang))
 (define (error? v) (Exc? v))
@@ -240,6 +240,15 @@
                                cell-scheme)])
   ;; 0: (ref 2), 1: 变量 r, 2: 区域里的 (ref 0), 3: 变量 _, 4: (ref 1)
   (check-equal? (hash-keys s #t) '(0 1 3 4)))   ; 2 号在已经退出的区域里
+
+;; 出错时最终存储丢失: 错误请求越过 handle-store 一直上交到顶层, 存储没有正常退出.
+;; 原实现的管理者则在错误之前的资源上给出答案.
+(let ([p '((lambda (r) (add1 #t)) (ref 3))])
+  (let-values ([(v s) (run/store p cell-scheme)])
+    (check-pred error? v)
+    (check-false s))
+  (check-equal? (old:answer-resources (old:run p old:core-scheme))
+                (hasheq 'store (hasheqv 0 (Num 3)))))
 
 ;; 位置逃出它的区域就悬空了
 (check-pred dangling? (cell '(deref (with-store (ref 1)))))

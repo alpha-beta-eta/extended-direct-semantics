@@ -71,5 +71,10 @@
   (unless (symbol? x) (error 'extend "not a variable: ~e" x))
   (hash-set env x v))
 
+;; lookup 返回一个计算: inV(ρ(x)), 或在 x 未绑定时报错.
+;; 原代码在这里抛出异常 (开放程序); 这里与其他运行时错误一样作为 Exc 返回,
+;; 消息也与 local/ 版本相同.
 (define (lookup env x)
-  (hash-ref env x (λ () (error 'lookup "open program, unbound variable: ~e" x))))
+  (if (hash-has-key? env x)
+      (inVal (hash-ref env x))
+      (inExc (format "unbound variable: ~a" x))))

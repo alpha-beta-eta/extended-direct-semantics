@@ -62,6 +62,8 @@ raco test tests.rkt
   也可以直接用结构体构造抽象语法, 例如 `(send core-scheme interpret (Add1 (Int 1)) empty-env)`.
 - 错误: 原代码的 `Admin` 遇到错误时抛出 Racket 异常; 这里按图3的规格返回
   `(answer (Exc msg) resources)`, `msg` 说明出错原因 (原代码总是 `'error`).
+  未绑定的变量 (开放程序) 也一样: `lookup` 返回计算 `(Exc "unbound variable: x")`,
+  而原代码抛出异常. 消息与 `local/` 版本相同.
 - `loop` 只打印一次 `looping` 然后发散 (原代码每次递归都打印).
 
 ## 测试中验证的性质
@@ -123,6 +125,10 @@ raco test local/tests.rkt
 - 稳定指称跨越两种框架: 纯函数式程序在原实现的 Pure Scheme 与这里的
   `lexical-scheme`, `cbn-scheme` 中给出同一个值. 动态作用域改变了 λ 的意义,
   不是 Pure Scheme 的扩展, 例如 `(((lambda (x) (lambda (y) x)) 1) 2)` 在其中报错.
+- 出错时最终存储丢失: 错误也是一个请求, 没有处理器回答它, 它越过 `handle-store` 一直
+  上交到顶层, 存储没有正常退出. 所以 `run/store` 在出错时返回的存储是 `#f`. 原实现的
+  管理者则在错误之前的资源上给出 `(answer (Exc msg) resources)`, 错误之前的存储副作用
+  仍然可见.
 
 ### 变量与 ref 共用一个存储 (`local/store.rkt`, `local/cells.rkt`)
 
