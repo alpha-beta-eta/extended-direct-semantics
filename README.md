@@ -115,6 +115,7 @@ raco test local/tests.rkt
 | `local/store.rkt` | `(ref e)`, `(deref e)`, `(setref! e e)`, `(with-store e)`; `handle-store` (资源处理器) 与 `handle-region`; `run/store` |
 | `local/cells.rkt` | `cell-mixin`: 变量是存储中的单元; `(addr x)`, `(set! x e)` |
 | `local/main.rkt` | `lexical-scheme`, `dynamic-scheme`, `cbn-scheme`, `cell-scheme` |
+| `local/contract.rkt` | 效应契约: `->e`, `dependent->e`, `with/c`, `pre/c`, `post/c` (不是语言片段) |
 
 **与原实现的行为差异** (都在 `local/tests.rkt` 中检验):
 
@@ -193,6 +194,32 @@ HOPE 说的是 *第一级* 存储: 存储本身是程序里的东西, 可以有�
 带出来的旧位置会和新分配的位置重合. 所以区域不自己数数, 而是发出 `Fresh` 请求向顶层存储
 要一个新位置. 顶层存储在 `handle-con` 之外, 它的计数器从不回滚. 于是被回滚掉的位置变成
 悬空位置 (报错), 不会和别的位置别名. 全局唯一的位置名本身也是一种效应, 由最外层的处理器提供.
+
+### 效应契约 (`local/contract.rkt`)
+
+effect-racket (Cameron Moy) 给 "一个函数可以发出哪些请求" 写契约, 并让契约检查本身也能发出
+请求. 它建立在 Racket 的 prompt 与续延标记之上; 有了显式的 `Val` / `FX`, 契约就只是从计算到
+计算的普通函数, 不需要 racket/contract. 契约是 `(pos neg) ↦ (V → C)`: 投影的结果是一个计算,
+所以检查本身可以发出请求; 检查失败是一个没人回答的 `Exc` 请求, 消息开头是该受责备的一方.
+这个文件只在元语言中包装过程值 (`Proc`), 不解释句法, 所以不是片段, `fixpoint/` 也不需要另一份.
+
+**`->e eff ret` 是一个只检查, 从不回答的转发处理器:**
+
+    mon(Val v)    = Val v
+    mon(FX(k, a)) = FX(λv. mon(k(ret(v))), eff(a))
+
+请求是函数的义务, 回复是上下文的义务. 这就是高阶参数的 blame: 发出效应就是调用上下文提供的
+一个隐式的, 动态绑定的函数 (最近的处理器), `->e eff ret` 是这个隐式参数上的 `(-> eff ret)`.
+错误不受检查 (这里错误也是请求, 若检查它, 纯契约会把函数体里的错误当成 "发出了效应").
+作用域方式决定了什么算效应: 动态作用域中自由变量的 `VarReq` 逃出函数体, 所以
+`(->e none/c any/c)` 拒绝引用动态变量的函数, 而词法作用域中闭包回答了全部变量请求.
+
+**契约自己的请求通道.** effect-racket 用续延标记区分契约检查期间的请求; 这里换一种动作
+`CReq` 即可. 普通处理器不认识它, 最后的 `forward` 子句自然把它上交; 构造器不导出, 程序无法
+伪造或回答它. contract handler 与 `handle-state` 同构, 只是它的 `step : 状态 × 请求 →
+(回复 . 新状态)` 拿不到句柄 `k`, 所以契约不能改变控制流, 状态是只为规约存在的 ghost state.
+`with/c` 在每次应用时把它装在函数体外, 于是 "我是否在 sort 之内?" 就是一个契约请求
+(测试中的不可重入例子); `#:fail` 的默认回复由最外层的 `handle-contract-defaults` 给出.
 
 ## 不用 mixin 的版本 (`fixpoint/`)
 

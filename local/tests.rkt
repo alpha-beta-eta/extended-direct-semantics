@@ -288,3 +288,106 @@
 (for ([order (in-permutations cell-mixins)])
   (define lang (apply make-language order))
   (check-equal? (map (λ (p) (value-of p lang)) region-programs) region-expected))
+
+;; ===========================================================================
+;; 效应契约 (contract.rkt): 只用 Val / FX 与普通函数表达 effect-racket 的契约
+(require (only-in racket/class send) racket/match "contract.rkt")
+
+;; 在给定的语言中把一个 λ 表达式解释成过程值 (一个计算)
+(define (closure p [lang lexical-scheme])
+  (send lang top-handler (send lang interpret (parse p))))
+;; 给过程加上契约, 再应用于 v
+(define (call/ctc ctc p v [lang lexical-scheme] #:pos [pos 'f] #:neg [neg 'client])
+  (handle* ([f (closure p lang)]
+            [f* (attach ctc f pos neg)])
+    (match f* [(Proc g) (g v)])))
+(define ((blames? party) v)
+  (and (Exc? v) (regexp-match? (regexp (format "^~a: contract violation" party)) (Exc-msg v))))
+
+;; 普通的函数契约: 参数怪调用者, 结果怪函数
+(define num->num (->/c (flat/c Num?) (flat/c Num?)))
+(check-equal? (run/contracts (call/ctc num->num '(lambda (x) (add1 x)) (Num 1))) (Num 2))
+(check-pred (blames? 'client) (run/contracts (call/ctc num->num '(lambda (x) (add1 x)) (Bool #t))))
+(check-pred (blames? 'f) (run/contracts (call/ctc num->num '(lambda (x) (zero? x)) (Num 1))))
+
+;; pure: 不允许发出任何请求
+(define pure/c (->e none/c any/c))
+(define (pure p [lang lexical-scheme])
+  (run/contracts (handle-state (Num 10) (call/ctc pure/c p (Num 1) lang))))
+(check-equal? (pure '(lambda (x) (add1 x))) (Num 2))
+(check-pred (blames? 'f) (pure '(lambda (x) (add1 (get)))))
+;; 请求被函数内部自己的处理器回答了, 外面看不到, 所以仍是纯的
+(check-equal? (pure '(lambda (x) (with-state 100 (add1 (get))))) (Num 101))
+;; 错误不是效应: 函数体里的错误原样上交, 不怪契约
+(check-equal? (Exc-msg (pure '(lambda (x) err))) "err")
+
+;; 作用域方式决定什么算效应. 词法作用域中闭包回答函数体的全部变量请求;
+;; 动态作用域中自由变量的请求逃出函数体, 于是 pure 拒绝引用动态变量的函数.
+(define (dyn ctc)
+  (run/contracts
+   (handle-var/dynamic (hasheq 'y (Num 1))
+                       (call/ctc ctc '(lambda (x) y) (Num 0) dynamic-scheme))))
+(check-equal? (dyn any/c) (Num 1))
+(check-pred (blames? 'f) (dyn pure/c))
+(check-regexp-match #rx"unbound variable: y" (Exc-msg (pure '(lambda (x) y))))
+
+;; 只允许 (put 42)
+(define (put-42-only? a) (match a [(PutReq v) (equal? v (Num 42))] [_ #t]))
+(define (only-42 n)
+  (run/contracts
+   (handle-state (Num 0) (call/ctc (->e (flat/c put-42-only?) any/c)
+                                   `(lambda (x) ((lambda (_) (get)) (put ,n)))
+                                   (Num 0)))))
+(check-equal? (only-42 42) (Num 42))
+(check-pred (blames? 'f) (only-42 41))
+
+;; dependent->e: get 的回复必须是数, 否则怪上下文 (回答 get 的处理器)
+(define get-num/c
+  (dependent->e any/c (λ (a) (match a [(GetReq) (flat/c Num?)] [_ any/c]))))
+(define (get-num s)
+  (run/contracts (handle-state s (call/ctc get-num/c '(lambda (x) (get)) (Num 0)))))
+(check-equal? (get-num (Num 7)) (Num 7))
+(check-pred (blames? 'client) (get-num (Bool #f)))
+
+;; 不可重入: "我是否在 sort 之内?" 是一个契约请求, 由外层调用时 with/c 安装的
+;; contract handler 回答; 没有人回答就说明不在里面 (#:fail #f).
+(struct Sorting? ())
+(define (sorting-step s q) (match q [(Sorting?) (cons #t s)] [_ #f]))
+(define sort/c
+  (and/c (with/c sorting-step #f)
+         (pre/c (λ (_) (handle (contract-request (Sorting?) #:fail #f)
+                               (λ (inside?) (inVal (not inside?)))))
+                "not re-entrant")))
+(define (protect g name) (attach sort/c (Proc g) name 'client))
+(define (call-sort f x) (handle f (λ (f*) (match f* [(Proc g) (g x)]))))
+(define leaf (protect (λ (xs) (inVal (sort xs <))) 'leaf))
+(define nested (protect (λ (xs) (call-sort leaf xs)) 'nested))
+(check-equal? (run/contracts (call-sort leaf '(3 1 2))) '(1 2 3))
+(check-equal? (run/contracts (handle* ([a (call-sort leaf '(2 1))] [b (call-sort leaf '(4 3))])
+                               (inVal (append a b))))
+              '(1 2 3 4))
+(check-pred (blames? 'client) (run/contracts (call-sort nested '(3 1 2))))
+;; 契约请求穿过程序的处理器 (handle-state 不认识它, 原样上交)
+(check-pred (blames? 'client) (run/contracts (handle-state (Num 0) (call-sort nested '(3 1 2)))))
+;; 反过来, 程序的请求也穿过 contract handler
+(check-equal? (run/contracts
+               (handle-state (Num 5) (call-sort (protect (λ (_) (inAC (GetReq))) 'g) '())))
+              (Num 5))
+;; 没有 contract handler, 也没有 #:fail
+(check-regexp-match #rx"no contract handler"
+                    (Exc-msg (run/contracts (contract-request (Sorting?)))))
+
+;; ghost state: 每个过程只能调用一次 (affine). 状态由程序外层的 contract handler 维护.
+(struct CanApply? (key))
+(define (affine-step used q)
+  (match q
+    [(CanApply? key) (cons (not (memq key used)) (cons key used))]
+    [_ #f]))
+(define (affine key)
+  (pre/c (λ (_) (contract-request (CanApply? key))) "already applied affine function"))
+(define once (attach (affine 'once) (Proc (λ (x) (inVal x))) 'once 'client))
+(define (call-once x) (call-sort once x))
+(check-equal? (run/contracts (contract-handler affine-step '() (call-once 1))) 1)
+(check-pred (blames? 'client)
+            (run/contracts (contract-handler affine-step '()
+                                             (handle (call-once 1) (λ (_) (call-once 2))))))
