@@ -391,3 +391,81 @@
 (check-pred (blames? 'client)
             (run/contracts (contract-handler affine-step '()
                                              (handle (call-once 1) (λ (_) (call-once 2))))))
+
+;; ===========================================================================
+;; 非确定性 (nondet.rkt): collect 在程序内部收集全部解
+(require (prefix-in old: (only-in "../main.rkt" nondet-scheme nondet-core-scheme)))
+(define (nd p [lang nondet-scheme]) (value-of p lang))
+(define (sols . ns) (Solutions (map Num ns)))
+(check-equal? (nd '(collect (amb 1 2))) (sols 1 2))
+(check-equal? (nd '(collect fail)) (sols))
+(check-equal? (nd '(collect (add1 (amb 1 (amb 2 fail))))) (sols 2 3))
+(check-equal? (nd `(collect ((,(add Z) (amb 1 2)) (amb 10 20)))) (sols 11 21 12 22))
+;; 不在任何 collect 之内的 amb 无人回答
+(check-regexp-match #rx"unhandled request" (Exc-msg (nd '(amb 1 2))))
+;; 解的表是程序中的值: collect 可以嵌套, 内层的全部解是外层的一个解
+(check-equal? (nd '(collect (amb (collect (amb 1 2)) 3)))
+              (Solutions (list (sols 1 2) (Num 3))))
+;; 闭包与非确定性: 闭包的处理器把 Choose 原样上交
+(check-equal? (nd '(collect ((lambda (f) (f 0)) (lambda (y) (amb y (add1 y))))))
+              (sols 0 1))
+;; 与延续: 与原实现不同! catch 的 Con 由顶层的 handle-con 回答, 捕获的延续 k
+;; 一直延伸到顶层, 其中包含 catch 处那个 collect 的处理器. throw 丢弃当前延续,
+;; 当前延续里有 "然后运行右分支" 这一步 (它在 handle-nondet 的 Choose 子句里),
+;; 于是右分支随之丢失, 只剩一个解. 原实现中待办栈是管理者的资源, 不在延续之中,
+;; 所以两个分支都得到解 (见 ../tests.rkt). 与 "状态随延续回滚" 是同一回事:
+;; 处理器的状态在延续之中, 管理者的资源不在.
+(check-equal? (nd '(collect (add1 (catch k (amb (throw k 10) 20))))) (sols 11))
+;; 延续在 amb 之后捕获则无此问题: 它只到达本分支的 handle-nondet
+(check-equal? (nd '(collect (add1 ((lambda (x) (catch k (throw k x))) (amb 10 20)))))
+              (sols 11 21))
+
+;; 状态的位置: with-state 在 collect 之内, 每个分支从同一个状态出发 (s → [(a, s)]);
+;; 在 collect 之外, 各分支依次共用 (s → ([a], s)), 这是原实现唯一能给出的那种.
+(define bump `((lambda (_) (get)) (amb (put (add1 (get))) (put (add1 (get))))))
+(check-equal? (nd `(collect (with-state 0 ,bump))) (sols 1 1))
+(check-equal? (nd `(with-state 0 (collect ,bump))) (sols 1 2))
+
+;; 传名调用与非确定性: 每次引用变量都重新运行实参, 也就重新选择一次.
+;; 传值时 x 只选一次 (call-time choice), 传名时每次引用各选一次 (run-time choice).
+(define cbn-nondet-scheme
+  (make-language nondet-mixin control-mixin state-mixin cbn-mixin bool-mixin arith-mixin))
+(define twice '(collect ((lambda (x) (if (zero? x) x x)) (amb 0 1))))
+(check-equal? (nd twice) (sols 0 1))
+(check-equal? (nd twice cbn-nondet-scheme) (sols 0 1 0 1))
+
+;; 稳定指称跨越两种框架: 原实现中 P 的全部解, 就是这里 (collect P) 的值.
+;; 存储 (store.rkt) 装在资源处理器层, 在 collect 之外, 所以与原实现的管理者一样,
+;; 被各分支共用.
+(define nd-programs
+  (list '(amb 1 (amb 2 fail))
+        `((,(add Z) (amb 1 2)) (amb 10 20))
+        '((lambda (x) (if (zero? x) fail x)) (amb 0 (amb 1 2)))))
+(for ([p (in-list nd-programs)])
+  (check-equal? (nd `(collect ,p)) (old:answer-value (old:run p old:nondet-scheme))))
+;; 唯一的反例就是上面那个 throw 越过 amb 的程序
+(check-equal? (old:answer-value (old:run '(add1 (catch k (amb (throw k 10) 20)))
+                                         old:nondet-core-scheme))
+              (sols 11 21))
+(define nd-store-programs
+  (list `((lambda (r) ,(seq '(amb (setref! r (add1 (deref r))) (setref! r (add1 (deref r))))
+                            '(deref r)))
+          (ref 0))
+        '(amb (ref 1) (ref 2))))
+(define (nums store)   ; 存储中所有数的多重集
+  (sort (for/list ([v (in-hash-values store)] #:when (Num? v)) (vector-ref (struct->vector v) 1))
+        <))
+(for ([p (in-list nd-store-programs)])
+  (define old-ans (old:run p old:nondet-core-scheme))
+  (define-values (v store) (run/store `(collect ,p) nondet-cell-scheme))
+  (check-equal? v (old:answer-value old-ans))
+  ;; cell-scheme 中变量也占单元, 所以只比较 ref 分配的那些位置的值
+  (check-equal? (nums store) (nums (hash-ref (old:answer-resources old-ans) 'store))))
+
+;; 组合顺序无关紧要: nondet-mixin 只有解释器子句, 处理器装在程序里
+(define nd-langs-programs
+  (append programs (list `(collect ,bump) `(with-state 0 (collect ,bump)) '(amb 1 2))))
+(define nd-expected (map (λ (p) (nd p)) nd-langs-programs))
+(for ([order (in-permutations (cons nondet-mixin all-mixins))])
+  (define lang (apply make-language order))
+  (check-equal? (map (λ (p) (value-of p lang)) nd-langs-programs) nd-expected))

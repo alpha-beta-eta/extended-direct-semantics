@@ -5,10 +5,11 @@
 ;; (handle-var/lexical, handle-con) 互相转发对方的请求, 谁包住谁都一样.
 ;; 但 *程序中* 处理器的嵌套顺序是有意义的, 例如 with-state 与 catch 的相对位置.
 (require "base.rkt" "arith.rkt" "bool.rkt" "state.rkt" "lambda.rkt" "control.rkt"
-         "store.rkt" "cells.rkt")
+         "store.rkt" "cells.rkt" "nondet.rkt")
 (provide (all-from-out "base.rkt" "arith.rkt" "bool.rkt" "state.rkt"
-                       "lambda.rkt" "control.rkt" "store.rkt" "cells.rkt")
+                       "lambda.rkt" "control.rkt" "store.rkt" "cells.rkt" "nondet.rkt")
          lexical-scheme dynamic-scheme cbn-scheme cell-scheme
+         nondet-scheme nondet-cell-scheme
          run)
 
 (define lexical-scheme
@@ -23,6 +24,13 @@
 ;; 变量与 ref 共用一个存储 (cells.rkt). 对应原实现的 Core Scheme.
 (define cell-scheme
   (make-language control-fragment store-fragment
+                 cell-fragment bool-fragment arith-fragment))
+;; 加上非确定性 (nondet.rkt)
+(define nondet-scheme
+  (make-language nondet-fragment control-fragment state-fragment
+                 lexical-fragment bool-fragment arith-fragment))
+(define nondet-cell-scheme
+  (make-language nondet-fragment control-fragment store-fragment
                  cell-fragment bool-fragment arith-fragment))
 
 ;; (run s-exp [language]) → 一个值, 或者 (Exc msg)

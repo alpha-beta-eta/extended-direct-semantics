@@ -25,7 +25,9 @@
          ;; 局部状态 (local/state.rkt)
          (struct-out Get) (struct-out Put) (struct-out WithState)
          ;; 变量即单元 (local/cells.rkt)
-         (struct-out Addr) (struct-out SetVar))
+         (struct-out Addr) (struct-out SetVar)
+         ;; 非确定性 (nondet.rkt, local/nondet.rkt); collect 只在 local/nondet.rkt 中
+         (struct-out Fail) (struct-out Amb) (struct-out Collect))
 
 ;; e ::= loop | err
 (struct Loop () #:transparent)
@@ -65,11 +67,17 @@
 (struct Addr (x) #:transparent)
 (struct SetVar (x e) #:transparent)
 
+;; e ::= fail | (amb e e) | (collect e)
+(struct Fail () #:transparent)
+(struct Amb (left right) #:transparent)
+(struct Collect (body) #:transparent)
+
 ;; 关键字表是固定的. 变量是不是关键字的符号; 绑定处 (lambda, catch) 和
 ;; 引用变量的构造 (throw, addr, set!) 都只接受变量.
 (define keywords
   '(loop err add1 sub1 if zero? lambda catch throw
-    ref deref setref! with-store get put with-state addr set!))
+    ref deref setref! with-store get put with-state addr set!
+    fail amb collect))
 
 (define (keyword? s) (and (memq s keywords) #t))
 (define (variable? s) (and (symbol? s) (not (keyword? s))))
@@ -97,6 +105,9 @@
     [`(with-state ,init ,body) (WithState (parse init) (parse body))]
     [`(addr ,(? variable? x)) (Addr x)]
     [`(set! ,(? variable? x) ,e) (SetVar x (parse e))]
+    ['fail (Fail)]
+    [`(amb ,e1 ,e2) (Amb (parse e1) (parse e2))]
+    [`(collect ,e) (Collect (parse e))]
     ;; 应用没有关键字: 剩下的二元表中, 开头不是关键字的才是应用
     ;; (开头是关键字的, 是写错了的构造, 如 (if 1)).
     [(list (and f (not (? keyword?))) a) (App (parse f) (parse a))]

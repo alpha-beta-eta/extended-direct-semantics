@@ -123,3 +123,26 @@
   (define (safe thunk) (with-handlers ([exn:fail? exn-message]) (thunk)))
   (check-equal? (safe (λ () (run p (car langs))))
                 (safe (λ () (mixin:run p (cdr langs))))))
+
+;; ---------------------------------------------------------------------------
+;; 非确定性 (nondet.rkt): 与 mixin 版本对照, 以及 6! 种叠放顺序
+(require (prefix-in mixin: (only-in "../main.rkt" nondet-scheme nondet-core-scheme)))
+(define nondet-programs
+  (list '(amb 1 (amb 2 fail))
+        `((,add (amb 1 2)) (amb 10 20))
+        '(add1 (catch k (amb (throw k 10) 20)))
+        `((lambda (r) ,(seq '(amb (setref! r (add1 (deref r))) (setref! r (add1 (deref r))))
+                            '(deref r)))
+          (ref 0))
+        '(amb 1 (amb err 3))
+        '((lambda (x) (add1 x)) 41)))
+(check-equal? (value-of (list-ref nondet-programs 3) nondet-core-scheme)
+              (Solutions (list (Num 1) (Num 2))))
+(for ([p (in-list nondet-programs)])
+  (check-equal? (run p nondet-core-scheme) (mixin:run p mixin:nondet-core-scheme)))
+(for ([p (in-list (list (car nondet-programs) (cadr nondet-programs)))])
+  (check-equal? (run p nondet-scheme) (mixin:run p mixin:nondet-scheme)))
+(define nondet-expected (map (λ (p) (value-of p nondet-core-scheme)) nondet-programs))
+(for ([order (in-permutations (cons nondet-fragment all-fragments))])
+  (define lang (apply make-language order))
+  (check-equal? (map (λ (p) (value-of p lang)) nondet-programs) nondet-expected))

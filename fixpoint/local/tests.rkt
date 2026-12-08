@@ -301,3 +301,28 @@
   (define (safe thunk) (with-handlers ([exn:fail? exn-message]) (thunk)))
   (check-equal? (safe (λ () (run p (car langs))))
                 (safe (λ () (mixin:run p (cdr langs))))))
+
+;; ===========================================================================
+;; 非确定性 (nondet.rkt): 与 mixin 版本对照
+(require (prefix-in mixin: (only-in "../../local/main.rkt" nondet-scheme nondet-cell-scheme run/store)))
+(define bump `((lambda (_) (get)) (amb (put (add1 (get))) (put (add1 (get))))))
+(define nondet-programs
+  (list '(collect (amb 1 (amb 2 fail)))
+        `(collect ((,(add Z) (amb 1 2)) (amb 10 20)))
+        '(collect (amb (collect (amb 1 2)) 3))
+        '(collect (add1 (catch k (amb (throw k 10) 20))))
+        `(collect (with-state 0 ,bump))
+        `(with-state 0 (collect ,bump))
+        '(amb 1 2)))
+(check-equal? (value-of (list-ref nondet-programs 4) nondet-scheme)
+              (Solutions (list (Num 1) (Num 1))))
+(check-equal? (value-of (list-ref nondet-programs 5) nondet-scheme)
+              (Solutions (list (Num 1) (Num 2))))
+(for ([p (in-list nondet-programs)])
+  (check-equal? (run p nondet-scheme) (mixin:run p mixin:nondet-scheme)))
+(for ([p (in-list (list '(collect (amb (ref 1) (ref 2)))
+                        `(collect ((lambda (r) ,(seq '(amb (setref! r 1) (setref! r 2)) '(deref r)))
+                                   (ref 0)))))])
+  (define-values (v1 s1) (run/store p nondet-cell-scheme))
+  (define-values (v2 s2) (mixin:run/store p mixin:nondet-cell-scheme))
+  (check-equal? (list v1 s1) (list v2 s2)))

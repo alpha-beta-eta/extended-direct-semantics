@@ -34,7 +34,8 @@ raco test tests.rkt
 | `bool.rkt` | `#t`, `#f`, `(if e e e)`, `(zero? e)` | 图5 (原文代码省略了这一片段) |
 | `control.rkt` | `(catch x e)`, `(throw x e)` | 图6, 图9 |
 | `store.rkt` | `(ref e)`, `(deref e)`, `(setref! e e)` | 图4, 图13, 图14 |
-| `main.rkt` | 组合出 Pure / State / Control / Core Scheme | 第4章末尾 |
+| `nondet.rkt` | `fail`, `(amb e e)`; 答案是全部解 | 原文没有, 见下文 "非确定性" |
+| `main.rkt` | 组合出 Pure / State / Control / Core Scheme, 以及加上非确定性的 `nondet-scheme` / `nondet-core-scheme` | 第4章末尾 |
 | `tests.rkt` | 测试 | |
 
 ## 与原代码的对应
@@ -114,7 +115,8 @@ raco test local/tests.rkt
 | `local/control.rkt` | `(catch x e)`, `(throw x e)` 与顶层的 `handle-con` |
 | `local/store.rkt` | `(ref e)`, `(deref e)`, `(setref! e e)`, `(with-store e)`; `handle-store` (资源处理器) 与 `handle-region`; `run/store` |
 | `local/cells.rkt` | `cell-mixin`: 变量是存储中的单元; `(addr x)`, `(set! x e)` |
-| `local/main.rkt` | `lexical-scheme`, `dynamic-scheme`, `cbn-scheme`, `cell-scheme` |
+| `local/nondet.rkt` | `fail`, `(amb e e)`, `(collect e)` 与 `handle-nondet` |
+| `local/main.rkt` | `lexical-scheme`, `dynamic-scheme`, `cbn-scheme`, `cell-scheme`, `nondet-scheme`, `nondet-cell-scheme` |
 | `local/contract.rkt` | 效应契约: `->e`, `dependent->e`, `with/c`, `pre/c`, `post/c` (不是语言片段) |
 
 **与原实现的行为差异** (都在 `local/tests.rkt` 中检验):
@@ -220,6 +222,59 @@ effect-racket (Cameron Moy) 给 "一个函数可以发出哪些请求" 写契约
 (回复 . 新状态)` 拿不到句柄 `k`, 所以契约不能改变控制流, 状态是只为规约存在的 ghost state.
 `with/c` 在每次应用时把它装在函数体外, 于是 "我是否在 sort 之内?" 就是一个契约请求
 (测试中的不可重入例子); `#:fail` 的默认回复由最外层的 `handle-contract-defaults` 给出.
+
+## 非确定性 (`nondet.rkt`, `local/nondet.rkt`)
+
+原文没有这个片段. 加上它, 是为了与 Kiselyov《Effects Without Monads: Non-determinism》
+(tagless-final 风格的 `NDet` 签名: `fail`, `|||`, 观察函数 `run`) 对照, 看同一个效应在
+"中央管理者" 和 "局部处理器" 两种框架里各是什么样子. 两个版本共用语法 `fail` / `(amb e₁ e₂)`,
+动作 `Choose` / `Empty` 和答案形式 `(Solutions (v ...))`.
+
+`(amb e₁ e₂)` 发出 `Choose`, 问 "走哪一边". 句柄 k 就是其余的计算, 所以回答者可以把它运行
+两次. 这与 `catch` 的观察相同: 不必把语义改写成 CPS 或单子, 多次回复就是非确定性.
+
+**中央管理者** (`nondet.rkt`). 管理者先回答 "左", 把 "以右回答 k" 推入待办栈; 一个分支
+得到值 (或 `fail`) 时记下解, 再取下一个待办分支. 待办栈和解都是资源. 值的子句截住了基础
+语言的子句: 有了这个片段, 一个值不再是答案, 而是一个解.
+
+```racket
+> (run '(add1 (amb 1 (amb 2 fail))) nondet-core-scheme)
+(answer (Solutions (list (Num 2) (Num 3))) '#hasheq((store . #hasheqv())))
+```
+
+- 只有一个管理者, 所以所有分支依次共用全部资源: 回溯 **不撤销** 存储的修改.
+  状态的类型是 `s → ([a], s)`, 不是 `s → [(a, s)]`.
+- 非确定性只能在顶层观察, 程序内部收集不了一个子表达式的全部解.
+- 错误终止整个程序, 其余分支不再运行.
+- 稳定指称差一个单位: 确定性程序在加了 `nondet-mixin` 的语言里得到 `(Solutions (list v))`.
+  答案的形状变了, 这是它与原文其他片段都不同的地方.
+
+**局部处理器** (`local/nondet.rkt`). `(collect e)` 在程序内部安装 `handle-nondet`, 即 NDet 的
+`run`, 只是它现在是程序中的一个构造, 解的表是程序中的值 (`collect` 可以嵌套). 不在任何
+`collect` 之内的 `amb` 无人回答, 是错误. 处理器的位置决定语义:
+
+| 程序 | 结果 | 状态 |
+|---|---|---|
+| `(collect (with-state 0 e))` | `(1 1)` | 每个分支有自己的状态, `s → [(a, s)]` |
+| `(with-state 0 (collect e))` | `(1 2)` | 各分支共用, `s → ([a], s)`, 即原实现唯一能给出的那种 |
+
+其中 `e = ((lambda (_) (get)) (amb (put (add1 (get))) (put (add1 (get)))))`. 顶层存储装在
+资源处理器层, 在一切 `collect` 之外, 所以与原实现的管理者一样被各分支共用; 测试中检验了
+原实现里 `P` 的全部解 (及最终存储) 就是这里 `(collect P)` 的值.
+
+另外两处在测试中检验的现象:
+
+- 传名调用与非确定性: `((lambda (x) (if (zero? x) x x)) (amb 0 1))` 传值时给出 `(0 1)`,
+  传名时给出 `(0 1 0 1)`, 因为每次引用 x 都重新运行实参, 也就重新选择一次
+  (call-time choice 与 run-time choice 的区别).
+- **与原实现的一个反例**: `(add1 (catch k (amb (throw k 10) 20)))`. 原实现给出 `(11 21)`;
+  这里 `(collect ...)` 只给出 `(11)`. catch 的 Con 由顶层的 `handle-con` 回答, 捕获的
+  延续一直延伸到顶层, 里面包含 collect 的处理器; throw 丢弃当前延续, 当前延续里有 "然后
+  运行右分支" 这一步, 右分支就随之丢失. 原实现的待办栈是管理者的资源, 不在延续之中.
+  这和 "状态随延续回滚" 是同一回事: 处理器的状态在延续之中, 管理者的资源不在.
+  延续若在 amb 之后捕获, 就只到达本分支, 没有这个问题.
+
+`fixpoint/nondet.rkt` 与 `fixpoint/local/nondet.rkt` 是相应的无 mixin 版本.
 
 ## 不用 mixin 的版本 (`fixpoint/`)
 

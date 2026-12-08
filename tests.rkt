@@ -109,3 +109,55 @@
 (for* ([p (in-list pure-programs)]
        [lang (in-list (list state-scheme control-scheme core-scheme))])
   (check-equal? (value-of p lang) (value-of p pure-scheme)))
+
+;; ---------------------------------------------------------------------------
+;; 非确定性 (nondet.rkt): 程序的值是全部解, 按从左到右的顺序
+(define (solutions p [lang nondet-core-scheme]) (value-of p lang))
+(define (sols . ns) (Solutions (map Num ns)))
+(check-equal? (solutions '(amb 1 2)) (sols 1 2))
+(check-equal? (solutions 'fail) (sols))
+(check-equal? (solutions '(add1 (amb 1 (amb 2 fail)))) (sols 2 3))
+(check-equal? (solutions '(amb (amb 1 2) (amb 3 4))) (sols 1 2 3 4))
+;; 句柄就是其余的计算, 管理者把它运行两次: 两个 amb 给出 2 × 2 个解
+(check-equal? (solutions `((,add (amb 1 2)) (amb 10 20))) (sols 11 21 12 22))
+;; upto n: 0..n 中的任意一个数; 用 fail 剪枝
+(define upto
+  `(,Z (lambda (upto) (lambda (n) (if (zero? n) 0 (amb n (upto (sub1 n))))))))
+(check-equal? (solutions `(,upto 3)) (sols 3 2 1 0))
+(check-equal? (solutions `((lambda (x) (if (zero? ((,add x) x)) fail x)) (,upto 2)))
+              (sols 2 1))
+;; 确定性的程序只有一个解
+(check-equal? (solutions '((lambda (x) (add1 x)) 41)) (sols 42))
+;; 回溯不撤销存储的修改: 第二个分支读到第一个分支写下的 1. 最终存储也是共用的.
+(let ([ans (run `((lambda (r)
+                    ,(seq '(amb (setref! r (add1 (deref r))) (setref! r (add1 (deref r))))
+                          '(deref r)))
+                  (ref 0))
+                nondet-core-scheme)])
+  (check-equal? (answer-value ans) (sols 1 2))
+  (check-equal? (answer-resources ans) (hasheq 'store (hasheqv 0 (Num 2)))))
+;; 错误终止整个程序, 其余分支不再运行
+(check-equal? (solutions '(amb 1 (amb err 3))) (Exc "err"))
+;; 与延续: throw 回到 amb 之前捕获的延续, 每个分支各自 throw 一次
+(check-equal? (solutions '(add1 (catch k (amb (throw k 10) 20)))) (sols 11 21))
+;; 子语言: 没有 nondet-mixin, amb 无人认领
+(check-exn #rx"can't interpret" (λ () (run '(amb 1 2) core-scheme)))
+
+;; 组合顺序无关紧要: 加上 nondet-mixin, 6! = 720 种顺序
+(define nondet-programs
+  (append programs
+          (list `((,add (amb 1 2)) (amb 10 20))
+                '(add1 (catch k (amb (throw k 10) 20)))
+                `((lambda (r) ,(seq '(amb (setref! r 1) (setref! r 2)) '(deref r))) (ref 0))
+                '(amb 1 (amb err 3)))))
+(define nondet-expected (map (λ (p) (solutions p)) nondet-programs))
+(for ([order (in-permutations (cons nondet-mixin all-mixins))])
+  (define lang (apply make-language order))
+  (check-equal? (map (λ (p) (value-of p lang)) nondet-programs) nondet-expected))
+
+;; 稳定指称, 差一个单位: 确定性程序在加了非确定性的语言中有唯一的解, 就是它原来的值;
+;; 错误仍是同一个错误. 答案的形状变了 --- 这是非确定性与其他片段不同的地方.
+(define (unit v) (if (Exc? v) v (Solutions (list v))))
+(for* ([p (in-list pure-programs)]
+       [lang (in-list (list nondet-scheme nondet-core-scheme))])
+  (check-equal? (value-of p lang) (unit (value-of p pure-scheme))))

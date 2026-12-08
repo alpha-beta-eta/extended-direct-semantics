@@ -8,10 +8,13 @@
 ;; 把它们叠在 base 上并取不动点, 即得完整语言.
 ;; 叠放的顺序无关紧要; 省略一个片段就得到不含相应构造的子语言.
 (require "../framework.rkt" "base.rkt"
-         "arith.rkt" "cbv.rkt" "bool.rkt" "control.rkt" "store.rkt")
+         "arith.rkt" "cbv.rkt" "bool.rkt" "control.rkt" "store.rkt"
+         "nondet.rkt")
 (provide (all-from-out "../framework.rkt" "base.rkt"
-                       "arith.rkt" "cbv.rkt" "bool.rkt" "control.rkt" "store.rkt")
+                       "arith.rkt" "cbv.rkt" "bool.rkt" "control.rkt" "store.rkt"
+                       "nondet.rkt")
          pure-scheme state-scheme control-scheme core-scheme
+         nondet-scheme nondet-core-scheme
          run)
 
 (define pure-scheme
@@ -22,6 +25,13 @@
   (make-language control-fragment cbv-fragment bool-fragment arith-fragment))
 (define core-scheme
   (make-language store-fragment control-fragment
+                 cbv-fragment bool-fragment arith-fragment))
+
+;; 加上非确定性 (nondet.rkt). 原文没有这个片段.
+(define nondet-scheme
+  (make-language nondet-fragment cbv-fragment bool-fragment arith-fragment))
+(define nondet-core-scheme
+  (make-language nondet-fragment store-fragment control-fragment
                  cbv-fragment bool-fragment arith-fragment))
 
 ;; 程序的意义函数: (run s-exp [language]) → answer
