@@ -306,3 +306,70 @@ racket fixpoint/main.rkt
 racket fixpoint/local/main.rkt
 raco test fixpoint/tests.rkt fixpoint/local/tests.rkt
 ```
+
+## 抽象解释 (`abstract/`)
+
+Darais, Labich, Nguyễn, Van Horn《Abstracting Definitional Interpreters》(ICFP 2017) 把
+AAM 的配方用在单子式的定义性解释器上. `abstract/` 把同样的做法搬到根目录的框架上:
+论文的单子变换器栈就是这里的中央管理者, 单子运算就是动作.
+
+```bash
+racket abstract/main.rkt
+raco test abstract/tests.rkt
+```
+
+```racket
+> (require "abstract/main.rkt")
+> (run '((lambda (x) (x x)) (lambda (x) (x x))))   ; 会循环的程序, 分析照样终止
+(set)
+> (run '(if (zero? (add1 0)) err 5))
+(set (Num 5) (Exc "err"))
+```
+
+| 论文 | 这里 |
+|---|---|
+| 开放递归的 `ev`, `(fix (ev-cache ev))` | 片段内部的 `(interpret ...)` 动态分派到完整语言; `cache-mixin` 在最外层 |
+| `get-store` / `find` / `ext` | 动作 `GetStore` / `Find` (对值的集合作选择) / `Ext` (取并) |
+| `mplus`, `NondetT` | 动作 `Choose`: 管理者把句柄 k 对每个选项各运行一次 |
+| StateT (存储) 在 NondetT 之上 | 存储是分支局部的资源, 待办分支连同当时的存储一起保存 |
+| StateT+ (缓存) 在 NondetT 之下 | 缓存和结局被所有分支共用 |
+| `δ^@` (图5) | `abstract/arith.rkt`: 运算的结果一律是 `(Num 'N)`; `(zero? N)` 发出 `Choose` |
+| `alloc^@`, `store-nd@` (图6) | `alloc` 方法 (默认0CFA: 地址就是变量名或 ref 表达式); 存储把地址映射到值的集合 |
+| `ev-cache@`, `fix-cache@` (图7, 图8) | `abstract/cache.rkt`: 格局 `(list e ρ σ)`, 输入/输出缓存是管理者的资源, `run` 做 Kleene 迭代 |
+| 第6章的存储加宽 | `widen-store-mixin`: 分支不保存存储, 全部共用一个 |
+
+为了让格局只有有限多个, 片段有三处与原实现不同:
+
+- 闭包是数据 `Clo(x, body, ρ)`, 不是 Racket 过程. 过程既不能比较, 也不能作缓存的键.
+- 绑定分配在存储中 (AAM 的做法): 环境把变量映射到地址, 变量的值由 `Find` 取得.
+  地址用变量名, 所以 (和论文一样) 假定程序中的变量名互不相同, 否则不同的绑定会合并,
+  分析仍然可靠, 但不精确.
+- `setref!` 是并 (弱更新), `deref` 对位置上的每个值各回复一次.
+
+程序的答案是全部结局的集合, 一个结局是 `(cons 值或错误 存储)` (`run/outcomes`); `run` 只给出值.
+错误只结束它所在的分支, 并被缓存记下 (`cache.rkt` 的 `observe` 是一个截住 `Exc` 的 handle),
+所以递归深处的错误不会因为命中缓存而丢失. `Loop` 没有结局.
+
+**下推.** 句柄 k 从不进入格局, 也不进入存储. 缓存命中时, 缓存中的结局交给的是这一次调用
+自己的 k, 所以调用与返回精确匹配. 论文中这一性质继承自元语言的调用栈; 这里的栈不在 Racket
+的栈上, 而在 `handle` 一层层扩大的句柄里, 但只要不把 k 抽象掉, 结论相同. 测试中的例子:
+
+```racket
+((lambda (id) ((lambda (a) ((lambda (b) a) (id 2))) (id 1))) (lambda (x) x))   ; ⇒ {1}
+```
+
+把延续分配到有限存储中的0CFA会让第二次调用的返回值也流到 `a`, 得到 `{1, 2}`.
+
+**一个对应.** 原实现的 `nondet.rkt` 让各分支共用资源, 回溯不撤销存储. 在具体语义中这是一个
+限制; 在抽象语义中, 只要存储更新是并, 它正好就是论文第6章的存储加宽.
+
+**没有做的.**
+
+- `control.rkt`: `catch` 把句柄 k 作为第一级值绑定到变量上, 于是值域中有了无穷多个不能比较的
+  闭包, 格局无法有限化. 要处理它, 只能像 AAM 那样把延续也分配到有限的存储中 (Johnson 与
+  Van Horn《Abstracting Abstract Control》), 代价是在第一级延续处失去下推的精度.
+- `local/`: 状态在处理器的闭包里, 随延续回滚, `cache-mixin` 拿不到它来组成格局.
+
+测试检验了: 上面这些例子; 没有 `cache-mixin` 时分析不终止; 递归深处的错误被保留; 存储加宽时
+后一个分支看得到前一个分支写入的值; 原实现 State Scheme 的具体结果都被抽象结果覆盖 (可靠性);
+5 个片段的 120 种排列结果相同.
